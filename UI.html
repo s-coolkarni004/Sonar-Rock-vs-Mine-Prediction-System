@@ -1,0 +1,473 @@
+!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SONAR // Rock vs Mine Classifier</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@500;600;700&display=swap');
+ 
+  :root{
+    --deep:      #041012;
+    --deep-2:    #071b1e;
+    --panel:     #0a2226;
+    --panel-2:   #0d2a2f;
+    --line:      #16434a;
+    --phosphor:  #4dffb0;
+    --phosphor-dim: #1f6b52;
+    --amber:     #ffb454;
+    --amber-dim: #7a5322;
+    --ink:       #d7f5ec;
+    --ink-dim:   #6f9c96;
+    --danger:    #ff6a5e;
+  }
+ 
+  *{box-sizing:border-box; margin:0; padding:0;}
+ 
+  body{
+    background:
+      radial-gradient(ellipse at 50% -10%, #0d2f33 0%, var(--deep) 55%),
+      var(--deep);
+    color:var(--ink);
+    font-family:'Rajdhani', sans-serif;
+    min-height:100vh;
+    padding:28px 18px 60px;
+    position:relative;
+    overflow-x:hidden;
+  }
+ 
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(77,255,176,0.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(77,255,176,0.028) 1px, transparent 1px);
+    background-size: 34px 34px;
+    pointer-events:none;
+    z-index:0;
+  }
+ 
+  .scanline{
+    position:fixed; inset:0; pointer-events:none; z-index:50; opacity:0.06;
+    background: repeating-linear-gradient(0deg, #fff 0px, transparent 1px, transparent 2px);
+    mix-blend-mode: overlay;
+  }
+ 
+  .wrap{ position:relative; z-index:1; max-width:1180px; margin:0 auto; }
+ 
+  /* ---------- HEADER ---------- */
+  header{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    flex-wrap:wrap; gap:14px;
+    border-bottom:1px solid var(--line);
+    padding-bottom:18px; margin-bottom:26px;
+  }
+  .brand{ display:flex; align-items:center; gap:14px; }
+  .brand-mark{
+    width:44px; height:44px; border-radius:50%;
+    border:2px solid var(--phosphor);
+    position:relative;
+    box-shadow:0 0 14px rgba(77,255,176,0.35), inset 0 0 10px rgba(77,255,176,0.2);
+    flex-shrink:0;
+  }
+  .brand-mark::before, .brand-mark::after{
+    content:""; position:absolute; background:var(--phosphor); opacity:0.55;
+  }
+  .brand-mark::before{ top:50%; left:6px; right:6px; height:1px; transform:translateY(-50%); }
+  .brand-mark::after{ left:50%; top:6px; bottom:6px; width:1px; transform:translateX(-50%); }
+  .brand-mark .dot{
+    position:absolute; width:6px; height:6px; border-radius:50%;
+    background:var(--phosphor); top:11px; left:27px;
+    box-shadow:0 0 8px var(--phosphor);
+  }
+  h1{
+    font-family:'Space Mono', monospace;
+    font-size:1.5rem; letter-spacing:0.12em; color:#eafff6;
+    text-transform:uppercase;
+  }
+  h1 span{ color:var(--phosphor); }
+  .subtitle{
+    font-size:0.78rem; color:var(--ink-dim); letter-spacing:0.08em;
+    font-family:'Space Mono', monospace; margin-top:4px;
+  }
+  .header-stats{
+    display:flex; gap:22px; font-family:'Space Mono', monospace; font-size:0.72rem;
+    color:var(--ink-dim); letter-spacing:0.04em;
+  }
+  .header-stats b{ color:var(--phosphor); display:block; font-size:1.05rem; font-weight:700; }
+ 
+  /* ---------- LAYOUT ---------- */
+  .grid{
+    display:grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap:22px;
+  }
+  @media (max-width: 900px){ .grid{ grid-template-columns: 1fr; } }
+ 
+  .panel{
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:20px;
+    position:relative;
+  }
+  .panel-title{
+    font-family:'Space Mono', monospace; font-size:0.72rem; letter-spacing:0.14em;
+    color:var(--phosphor); text-transform:uppercase; margin-bottom:14px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .panel-title::before{ content:"//"; color:var(--phosphor-dim); }
+ 
+  /* ---------- RADAR (signature element) ---------- */
+  .radar-box{ display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .radar{
+    width:280px; height:280px; border-radius:50%;
+    background: radial-gradient(circle at 50% 50%, #06181a 0%, #041012 78%);
+    border:1px solid var(--line);
+    position:relative; overflow:hidden;
+    box-shadow: inset 0 0 40px rgba(0,0,0,0.6);
+  }
+  .radar .ring{ position:absolute; border:1px solid rgba(77,255,176,0.14); border-radius:50%; }
+  .radar .ring.r1{ inset:10%; }
+  .radar .ring.r2{ inset:28%; }
+  .radar .ring.r3{ inset:46%; }
+  .radar .crosshair{ position:absolute; background:rgba(77,255,176,0.14); }
+  .radar .crosshair.h{ left:0; right:0; top:50%; height:1px; }
+  .radar .crosshair.v{ top:0; bottom:0; left:50%; width:1px; }
+  .radar .sweep{
+    position:absolute; inset:0;
+    background: conic-gradient(from 0deg, rgba(77,255,176,0.55) 0deg, rgba(77,255,176,0) 55deg);
+    border-radius:50%;
+    animation: spin 4.2s linear infinite;
+    transform-origin:50% 50%;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  .radar .blip{
+    position:absolute; width:9px; height:9px; border-radius:50%;
+    background:var(--phosphor); box-shadow:0 0 10px var(--phosphor), 0 0 2px #fff;
+    transform:translate(-50%,-50%);
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  .radar .blip.mine{ background:var(--danger); box-shadow:0 0 10px var(--danger), 0 0 2px #fff; }
+  @keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:0.35; } }
+  .radar-readout{
+    font-family:'Space Mono', monospace; font-size:0.7rem; color:var(--ink-dim);
+    text-align:center; line-height:1.5;
+  }
+  .radar-readout .status{ color:var(--phosphor); letter-spacing:0.1em; }
+ 
+  /* ---------- WAVEFORM ---------- */
+  .waveform{
+    width:100%; height:120px; background:#02090a; border:1px solid var(--line);
+    border-radius:6px; position:relative; overflow:hidden; margin-top:6px;
+  }
+  .waveform svg{ width:100%; height:100%; display:block; }
+  .wf-label{
+    display:flex; justify-content:space-between; font-family:'Space Mono', monospace;
+    font-size:0.62rem; color:var(--ink-dim); margin-top:6px; letter-spacing:0.06em;
+  }
+ 
+  /* ---------- CONTROLS ---------- */
+  .btn-row{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+  button{
+    font-family:'Space Mono', monospace; font-size:0.72rem; letter-spacing:0.06em;
+    text-transform:uppercase; cursor:pointer;
+    background:transparent; color:var(--ink);
+    border:1px solid var(--line); border-radius:6px; padding:9px 14px;
+    transition: all 0.15s ease;
+  }
+  button:hover{ border-color:var(--phosphor); color:var(--phosphor); box-shadow:0 0 10px rgba(77,255,176,0.15); }
+  button.ghost{ opacity:0.75; }
+  button.mine-btn:hover{ border-color:var(--danger); color:var(--danger); box-shadow:0 0 10px rgba(255,106,94,0.15); }
+ 
+  .cta{
+    width:100%; margin-top:6px; padding:13px 14px; font-size:0.85rem;
+    background:linear-gradient(180deg, rgba(77,255,176,0.16), rgba(77,255,176,0.05));
+    border:1px solid var(--phosphor); color:#eafff6; font-weight:700;
+    box-shadow:0 0 18px rgba(77,255,176,0.12);
+  }
+  .cta:hover{ box-shadow:0 0 22px rgba(77,255,176,0.35); }
+  .cta:active{ transform: translateY(1px); }
+ 
+  textarea{
+    width:100%; min-height:74px; resize:vertical;
+    background:#02090a; border:1px solid var(--line); border-radius:6px;
+    color:var(--phosphor); font-family:'Space Mono', monospace; font-size:0.72rem;
+    padding:10px; line-height:1.5;
+  }
+  textarea:focus{ outline:none; border-color:var(--phosphor); }
+  .field-label{
+    font-family:'Space Mono', monospace; font-size:0.66rem; color:var(--ink-dim);
+    letter-spacing:0.08em; margin: 12px 0 6px; text-transform:uppercase;
+  }
+  .hint{ font-size:0.68rem; color:var(--ink-dim); margin-top:6px; font-family:'Space Mono', monospace; }
+  .error{ color:var(--danger); font-size:0.7rem; font-family:'Space Mono', monospace; margin-top:6px; min-height:1em; }
+ 
+  /* ---------- RESULT ---------- */
+  .result{
+    margin-top:16px; border-radius:8px; border:1px solid var(--line);
+    padding:18px; background:#02090a; display:none;
+  }
+  .result.show{ display:block; animation: reveal 0.4s ease; }
+  @keyframes reveal{ from{ opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);} }
+  .result-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .verdict{
+    font-family:'Space Mono', monospace; font-size:1.6rem; letter-spacing:0.06em; font-weight:700;
+  }
+  .verdict.rock{ color: var(--phosphor); text-shadow:0 0 12px rgba(77,255,176,0.4); }
+  .verdict.mine{ color: var(--danger); text-shadow:0 0 12px rgba(255,106,94,0.4); }
+  .tag{
+    font-family:'Space Mono', monospace; font-size:0.62rem; padding:4px 9px; border-radius:20px;
+    border:1px solid currentColor; letter-spacing:0.08em;
+  }
+  .confidence-bar{
+    width:100%; height:10px; border-radius:6px; background:#0b1f22; overflow:hidden;
+    border:1px solid var(--line); margin:10px 0 4px;
+  }
+  .confidence-fill{ height:100%; transition: width 0.6s ease; }
+  .confidence-fill.rock{ background:linear-gradient(90deg, var(--phosphor-dim), var(--phosphor)); }
+  .confidence-fill.mine{ background:linear-gradient(90deg, var(--amber-dim), var(--danger)); }
+  .confidence-text{ font-family:'Space Mono', monospace; font-size:0.68rem; color:var(--ink-dim); display:flex; justify-content:space-between; }
+  .result-note{ font-size:0.78rem; color:var(--ink-dim); margin-top:12px; line-height:1.5; }
+ 
+  /* ---------- FOOTER / MODEL CARD ---------- */
+  .footer-panel{ margin-top:22px; }
+  .model-grid{
+    display:grid; grid-template-columns: repeat(4, 1fr); gap:14px; margin-top:6px;
+  }
+  @media (max-width:700px){ .model-grid{ grid-template-columns: repeat(2, 1fr); } }
+  .model-stat{
+    background:#02090a; border:1px solid var(--line); border-radius:8px; padding:14px;
+  }
+  .model-stat .val{ font-family:'Space Mono', monospace; color:var(--phosphor); font-size:1.4rem; font-weight:700; }
+  .model-stat .lbl{ font-size:0.68rem; color:var(--ink-dim); text-transform:uppercase; letter-spacing:0.06em; margin-top:4px; font-family:'Space Mono', monospace; }
+ 
+  footer{
+    text-align:center; margin-top:34px; font-family:'Space Mono', monospace;
+    font-size:0.66rem; color:var(--ink-dim); letter-spacing:0.06em;
+  }
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+<div class="wrap">
+ 
+  <header>
+    <div class="brand">
+      <div class="brand-mark"><div class="dot"></div></div>
+      <div>
+        <h1>SONAR<span>//</span>CONTACT CLASSIFIER</h1>
+        <div class="subtitle">60-BAND ACOUSTIC RETURN &nbsp;·&nbsp; LOGISTIC REGRESSION &nbsp;·&nbsp; ROCK vs MINE</div>
+      </div>
+    </div>
+    <div class="header-stats">
+      <div>TRAIN ACC<b id="statTrain">--</b></div>
+      <div>TEST ACC<b id="statTest">--</b></div>
+      <div>SAMPLES<b>208</b></div>
+    </div>
+  </header>
+ 
+  <div class="grid">
+ 
+    <!-- LEFT: RADAR + INPUT -->
+    <div class="panel">
+      <div class="panel-title">Contact Acquisition</div>
+ 
+      <div class="radar-box">
+        <div class="radar" id="radar">
+          <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+          <div class="crosshair h"></div><div class="crosshair v"></div>
+          <div class="sweep"></div>
+          <div id="blip" class="blip" style="top:50%; left:50%; display:none;"></div>
+        </div>
+        <div class="radar-readout">
+          BEARING LOCK <span id="radarStatus" class="status">STANDBY</span><br>
+          Awaiting return signature
+        </div>
+      </div>
+ 
+      <div class="field-label">Load a return signature</div>
+      <div class="btn-row">
+        <button onclick="loadSample('rock')">⟳ Random Rock</button>
+        <button class="mine-btn" onclick="loadSample('mine')">⟳ Random Mine</button>
+        <button class="ghost" onclick="clearInput()">Clear</button>
+      </div>
+ 
+      <div class="field-label">Or paste 60 comma-separated band values (0–1)</div>
+      <textarea id="inputData" placeholder="0.0200, 0.0371, 0.0428, 0.0207, ... (60 values)"></textarea>
+      <div class="error" id="errMsg"></div>
+ 
+      <button class="cta" onclick="runClassification()">▶ RUN CLASSIFICATION</button>
+    </div>
+ 
+    <!-- RIGHT: WAVEFORM + RESULT -->
+    <div class="panel">
+      <div class="panel-title">Return Signal — 60 Frequency Bands</div>
+      <div class="waveform"><svg id="wfSvg" viewBox="0 0 600 120" preserveAspectRatio="none"></svg></div>
+      <div class="wf-label"><span>0.0 kHz — LOW</span><span>ENERGY / BAND</span><span>HIGH — 1.0 MAX</span></div>
+ 
+      <div class="result" id="resultBox">
+        <div class="result-head">
+          <div class="verdict" id="verdictText">—</div>
+          <div class="tag" id="verdictTag">—</div>
+        </div>
+        <div class="confidence-bar"><div class="confidence-fill" id="confFill" style="width:0%"></div></div>
+        <div class="confidence-text">
+          <span id="confLabel">Model confidence</span>
+          <span id="confPct">0%</span>
+        </div>
+        <div class="result-note" id="resultNote"></div>
+      </div>
+    </div>
+  </div>
+ 
+  <!-- MODEL CARD -->
+  <div class="panel footer-panel">
+    <div class="panel-title">Model Internals</div>
+    <div class="model-grid">
+      <div class="model-stat"><div class="val">Logistic Regression</div><div class="lbl">Algorithm</div></div>
+      <div class="model-stat"><div class="val">60</div><div class="lbl">Input Features</div></div>
+      <div class="model-stat"><div class="val" id="modelTrainAcc">--</div><div class="lbl">Training Accuracy</div></div>
+      <div class="model-stat"><div class="val" id="modelTestAcc">--</div><div class="lbl">Held-out Test Accuracy</div></div>
+    </div>
+  </div>
+ 
+  <footer>SONAR DATASET · UCI CONNECTIONIST BENCH · 208 SAMPLES · 90/10 STRATIFIED SPLIT · RUNNING FULLY CLIENT-SIDE</footer>
+</div>
+ 
+<script>
+// ====== EMBEDDED TRAINED MODEL (extracted from the notebook's LogisticRegression) ======
+const MODEL = {
+  "coef": [-0.220727, -0.230628, -0.189509, -0.412199, -0.324572, -0.128365, 0.090719, -0.010844, -0.876472, -1.078547, -1.52762, -1.453159, -0.731911, -0.065789, 0.14875, 0.492353, 0.411059, 0.428369, -0.317328, -0.654213, -0.68805, -0.504539, -0.432445, -0.366767, 0.340719, 0.051128, -0.13127, -0.345653, -0.348208, -0.355341, 0.852505, -0.232858, -0.106747, 0.149249, 0.53564, 1.281273, 0.788461, -0.228982, -0.386584, 0.519792, 0.012801, -0.664408, -0.8778, -0.993549, -1.60646, -1.33734, -0.773729, -0.787067, -0.530749, -0.029191, -0.12967, -0.102849, -0.034487, -0.069296, -0.015082, -0.037568, -0.005323, -0.065893, -0.058363, -0.024159],
+  "intercept": 2.93936,
+  "classes": ["M", "R"],
+  "train_acc": 0.8342245989304813,
+  "test_acc": 0.7619047619047619
+};
+ 
+const SAMPLES = {"rock": [[0.0473, 0.0509, 0.0819, 0.1252, 0.1783, 0.307, 0.3008, 0.2362, 0.383, 0.3759, 0.3021, 0.2909, 0.2301, 0.1411, 0.1582, 0.243, 0.4474, 0.5964, 0.6744, 0.7969, 0.8319, 0.7813, 0.8626, 0.7369, 0.4122, 0.2596, 0.3392, 0.3788, 0.4488, 0.6281, 0.7449, 0.7328, 0.7704, 0.787, 0.6048, 0.586, 0.6385, 0.7279, 0.6286, 0.5316, 0.4069, 0.1791, 0.1625, 0.2527, 0.1903, 0.1643, 0.0604, 0.0209, 0.0436, 0.0175, 0.0107, 0.0193, 0.0118, 0.0064, 0.0042, 0.0054, 0.0049, 0.0082, 0.0028, 0.0027], [0.0036, 0.0078, 0.0092, 0.0387, 0.053, 0.1197, 0.1243, 0.1026, 0.1239, 0.0888, 0.0937, 0.1245, 0.1599, 0.1542, 0.1846, 0.1732, 0.1477, 0.1748, 0.1455, 0.1579, 0.2257, 0.1975, 0.3368, 0.5828, 0.8505, 1.0, 0.8457, 0.6624, 0.5564, 0.3925, 0.3233, 0.2054, 0.192, 0.2227, 0.3147, 0.2268, 0.0795, 0.0748, 0.1166, 0.1969, 0.2619, 0.2507, 0.1983, 0.0948, 0.0931, 0.0965, 0.0381, 0.0435, 0.0336, 0.0055, 0.0079, 0.0119, 0.0055, 0.0035, 0.0036, 0.0004, 0.0018, 0.0049, 0.0024, 0.0016], [0.0239, 0.0189, 0.0466, 0.044, 0.0657, 0.0742, 0.138, 0.1099, 0.1384, 0.1376, 0.0938, 0.0259, 0.1499, 0.2851, 0.5743, 0.8278, 0.8669, 0.8131, 0.9045, 0.9046, 1.0, 0.9976, 0.9872, 0.9761, 0.9009, 0.9724, 0.9675, 0.7633, 0.4434, 0.3822, 0.4727, 0.4007, 0.3381, 0.3172, 0.2222, 0.0733, 0.2692, 0.1888, 0.0712, 0.1062, 0.0694, 0.03, 0.0893, 0.1459, 0.1348, 0.0391, 0.0546, 0.0469, 0.0201, 0.0095, 0.0155, 0.0091, 0.0151, 0.008, 0.0018, 0.0078, 0.0045, 0.0026, 0.0036, 0.0024]], "mine": [[0.0191, 0.0173, 0.0291, 0.0301, 0.0463, 0.069, 0.0576, 0.1103, 0.2423, 0.3134, 0.4786, 0.5239, 0.4393, 0.344, 0.2869, 0.3889, 0.442, 0.3892, 0.4088, 0.5006, 0.7271, 0.9385, 1.0, 0.9831, 0.9932, 0.9161, 0.8237, 0.6957, 0.4536, 0.3281, 0.2522, 0.3964, 0.4154, 0.3308, 0.1445, 0.1923, 0.3208, 0.3367, 0.5683, 0.5505, 0.3231, 0.0448, 0.3131, 0.3387, 0.413, 0.3639, 0.2069, 0.0859, 0.06, 0.0267, 0.0125, 0.004, 0.0136, 0.0137, 0.0172, 0.0132, 0.011, 0.0122, 0.0114, 0.0068], [0.0096, 0.0404, 0.0682, 0.0688, 0.0887, 0.0932, 0.0955, 0.214, 0.2546, 0.2952, 0.4025, 0.5148, 0.4901, 0.4127, 0.3575, 0.3447, 0.3068, 0.2945, 0.4351, 0.7264, 0.8147, 0.8103, 0.6665, 0.6958, 0.7748, 0.8688, 1.0, 0.9941, 0.8793, 0.6482, 0.5876, 0.6408, 0.4972, 0.2755, 0.03, 0.3356, 0.3167, 0.4133, 0.6281, 0.4977, 0.2613, 0.4697, 0.4806, 0.4921, 0.5294, 0.2216, 0.1401, 0.1888, 0.0947, 0.0134, 0.031, 0.0237, 0.0078, 0.0144, 0.017, 0.0012, 0.0109, 0.0036, 0.0043, 0.0018], [0.0197, 0.0394, 0.0384, 0.0076, 0.0251, 0.0629, 0.0747, 0.0578, 0.1357, 0.1695, 0.1734, 0.247, 0.3141, 0.3297, 0.2759, 0.2056, 0.1162, 0.1884, 0.339, 0.3926, 0.4282, 0.5418, 0.6448, 0.7223, 0.7853, 0.7984, 0.8847, 0.9582, 0.899, 0.6831, 0.6108, 0.548, 0.5058, 0.4476, 0.2401, 0.1405, 0.1772, 0.1742, 0.3326, 0.4021, 0.3009, 0.2075, 0.1206, 0.0255, 0.0298, 0.0691, 0.0781, 0.0777, 0.0369, 0.0057, 0.0091, 0.0134, 0.0097, 0.0042, 0.0058, 0.0072, 0.0041, 0.0045, 0.0047, 0.0054]]};
+ 
+document.getElementById('statTrain').textContent = (MODEL.train_acc*100).toFixed(1) + '%';
+document.getElementById('statTest').textContent = (MODEL.test_acc*100).toFixed(1) + '%';
+document.getElementById('modelTrainAcc').textContent = (MODEL.train_acc*100).toFixed(1) + '%';
+document.getElementById('modelTestAcc').textContent = (MODEL.test_acc*100).toFixed(1) + '%';
+ 
+function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+ 
+function predict(features){
+  // classes_ = ['M','R'] -> decision function uses coef for positive class 'R'
+  let z = MODEL.intercept;
+  for (let i=0;i<60;i++){ z += MODEL.coef[i]*features[i]; }
+  const pR = sigmoid(z);       // probability of ROCK
+  const pM = 1 - pR;
+  const label = pR >= 0.5 ? 'R' : 'M';
+  const confidence = pR >= 0.5 ? pR : pM;
+  return { label, confidence, pR, pM };
+}
+ 
+function drawWaveform(values){
+  const svg = document.getElementById('wfSvg');
+  const w = 600, h = 120, n = values.length;
+  const barW = w / n;
+  let bars = '';
+  for (let i=0;i<n;i++){
+    const v = Math.max(0, Math.min(1, values[i]));
+    const barH = v * (h-6);
+    const x = i*barW;
+    const y = h - barH;
+    const isHot = v > 0.55;
+    bars += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(barW-0.6).toFixed(2)}" height="${barH.toFixed(2)}" fill="${isHot ? '#ffb454' : '#4dffb0'}" opacity="${(0.35+v*0.65).toFixed(2)}"></rect>`;
+  }
+  svg.innerHTML = bars;
+}
+ 
+function parseInput(){
+  const raw = document.getElementById('inputData').value.trim();
+  const errEl = document.getElementById('errMsg');
+  errEl.textContent = '';
+  if (!raw){ errEl.textContent = 'Load a sample or paste 60 values first.'; return null; }
+  const parts = raw.split(/[,\s]+/).filter(x=>x.length>0).map(Number);
+  if (parts.length !== 60 || parts.some(isNaN)){
+    errEl.textContent = `Expected exactly 60 numeric values — got ${parts.length}.`;
+    return null;
+  }
+  return parts;
+}
+ 
+function setTextarea(values){
+  document.getElementById('inputData').value = values.map(v=>v.toFixed(4)).join(', ');
+  drawWaveform(values);
+  document.getElementById('resultBox').classList.remove('show');
+  document.getElementById('radarStatus').textContent = 'STANDBY';
+  document.getElementById('blip').style.display = 'none';
+}
+ 
+function loadSample(kind){
+  const pool = SAMPLES[kind];
+  const row = pool[Math.floor(Math.random()*pool.length)];
+  setTextarea(row);
+}
+ 
+function clearInput(){
+  document.getElementById('inputData').value = '';
+  drawWaveform(new Array(60).fill(0));
+  document.getElementById('errMsg').textContent = '';
+  document.getElementById('resultBox').classList.remove('show');
+  document.getElementById('radarStatus').textContent = 'STANDBY';
+  document.getElementById('blip').style.display = 'none';
+}
+ 
+function runClassification(){
+  const values = parseInput();
+  if (!values) return;
+  drawWaveform(values);
+ 
+  const { label, confidence } = predict(values);
+  const isRock = label === 'R';
+ 
+  // Result panel
+  const box = document.getElementById('resultBox');
+  const verdict = document.getElementById('verdictText');
+  const tag = document.getElementById('verdictTag');
+  const fill = document.getElementById('confFill');
+  const pct = document.getElementById('confPct');
+  const note = document.getElementById('resultNote');
+ 
+  verdict.textContent = isRock ? 'ROCK' : 'MINE';
+  verdict.className = 'verdict ' + (isRock ? 'rock' : 'mine');
+  tag.textContent = isRock ? 'BENIGN CONTACT' : 'METALLIC CONTACT';
+  tag.style.color = isRock ? 'var(--phosphor)' : 'var(--danger)';
+ 
+  fill.className = 'confidence-fill ' + (isRock ? 'rock' : 'mine');
+  fill.style.width = (confidence*100).toFixed(1) + '%';
+  pct.textContent = (confidence*100).toFixed(1) + '%';
+ 
+  note.textContent = isRock
+    ? 'The 60-band return pattern most closely matches natural rock/seabed clutter — smoother energy decay, less concentrated mid-band peak.'
+    : 'The 60-band return pattern shows a sharp, concentrated resonance typical of a man-made metallic cylinder in the sonar training data.';
+ 
+  box.classList.add('show');
+ 
+  // Radar readout
+  const radarStatus = document.getElementById('radarStatus');
+  const blip = document.getElementById('blip');
+  radarStatus.textContent = isRock ? 'ROCK CONFIRMED' : 'MINE DETECTED';
+  radarStatus.style.color = isRock ? 'var(--phosphor)' : 'var(--danger)';
+ 
+  const angle = Math.random()*2*Math.PI;
+  const radius = 22 + Math.random()*55; // percent from center, within radar
+  const cx = 50 + radius*Math.cos(angle)*0.42;
+  const cy = 50 + radius*Math.sin(angle)*0.42;
+  blip.style.left = cx + '%';
+  blip.style.top = cy + '%';
+  blip.className = 'blip' + (isRock ? '' : ' mine');
+  blip.style.display = 'block';
+}
+ 
+// init
+drawWaveform(new Array(60).fill(0));
+loadSample('rock');
+</script>
+</div>
+</body>
+</html>
